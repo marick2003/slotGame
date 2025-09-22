@@ -21,7 +21,7 @@ onMounted(() => {
     const symbols = {
       [BARx1]: icon1,
       [BARx2]: icon2,
-      [BARx3]: icon3,
+      [BARx3]: icon3, 
       [Seven]: icon4,
       [Cherry]: icon5,
     } as const
@@ -50,13 +50,20 @@ onMounted(() => {
       <div class="bg">
          <div ref="container" class="w-[354px] h-[400px] mt-[90px]"></div>
       </div>
+      <div class="absolute bottom-[110px] left-[40px]">
+          <img class="w-[80px]" src="../assets/images/bg_item.png"></img> 
+      </div>
+      <!-- <div class="absolute bottom-[110px] right-[40px]">
+          <img class="w-[90px]" src="../assets/images/btn_bonus.png"></img> 
+      </div> -->
+      
       <div class="sidebar flex flex-col items-center justify-center gap-4">
-            <button ref="spinManualRef" class="btn "></button>
+            <button ref="spinManualRef" class="btn icon-bet"></button>
             <div class="flex">
-                <!-- <button  class="btn w-[53px] w-[58px]"></button>
-                <button  class="btn w-[53px] w-[58px]"></button>
-                <button  class="btn w-[53px] w-[58px]"></button>
-                <button  class="btn w-[53px] w-[58px]"></button> -->
+                <!-- <button  class="btn !w-[53px] !w-[58px]"></button>
+                <button  class="btn !w-[53px] !w-[58px]"></button>
+                <button  class="btn !w-[53px] !w-[58px]"></button>
+                <button  class="btn !w-[53px] !w-[58px]"></button> -->
             </div>
       </div>
     </div>
@@ -87,7 +94,17 @@ bottom: 12px;
   background: url('../assets/images/button.svg') no-repeat center center ;
   background-size: contain;
   border: none;
+  padding-bottom: 20px;
+  &.icon-bet::after{
+      width: 100%;
+      height: 100%;
+      display: block;
+      content: '';
+      background: url('../assets/images/icon_bet.svg') no-repeat center center ;
+      background-size: contain;
+  }
  }
+
 </style>
 
 

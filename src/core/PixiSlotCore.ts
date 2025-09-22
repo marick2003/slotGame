@@ -10,7 +10,7 @@ import {
   TextStyle,
 } from 'pixi.js'
 import GUI from 'lil-gui'
-
+import { Easing, Group } from '@tweenjs/tween.js'
 //======================= 參數 =======================
 export interface SlotOptions {
   reels?: number
@@ -245,20 +245,34 @@ export class PixiSlotCore {
     })
   }
 
-  private playStopAnimation() {
-    const duration = 200
-    const scaleDown = 0.75
-    for (const reel of this.reels) {
-      reel.symbols.forEach((node, idx) => {
-        setTimeout(() => {
-          const sprite = node as Sprite
-          tweenTo(sprite.scale, 'y', scaleDown, duration, backout(0.3), undefined, () => {
-            tweenTo(sprite.scale, 'y', 1, duration, backout(0.3), undefined, undefined, this.tweening)
-          }, this.tweening)
-        }, idx * 60)
-      })
-    }
+private playStopAnimation() {
+  const duration = 1000
+  const scaleDown = 0.65
+
+  for (const reel of this.reels) {
+    reel.symbols.forEach((node, idx) => {
+      setTimeout(() => {
+        const sprite = node as Sprite
+
+        // 1️⃣ 直接把初始值設為 0.75
+        sprite.scale.y = scaleDown
+
+        // 2️⃣ 只做 0.75 → 1 的補間
+        tweenTo(
+          sprite.scale,
+          'y',
+          1,
+          duration,
+          Easing.Bounce.Out,
+          undefined,
+          undefined,
+          this.tweening
+        )
+      }, idx * 60)
+    })
   }
+}
+
 
   //================ GUI ==================
   private setupGUI() {
