@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { PixiSlotCore } from '../core/PixiSlotCore'
 import { AssetLoader } from '../core/slotCore' // 你自己的載入器
 import { BARx1, BARx2, BARx3, Seven, Cherry } from '../core/slotCore'
-
+import { Texture } from 'pixi.js'
 const container = ref<HTMLDivElement | null>(null)
 const spinManualRef = ref<HTMLButtonElement | null>(null)
 const slotCore = ref<PixiSlotCore | null>(null)  // ✅ 儲存 PixiSlotCore 實例
@@ -15,6 +15,7 @@ onMounted(() => {
     new URL('../assets/images/Seven.svg', import.meta.url).href,
     new URL('../assets/images/Cherry.svg', import.meta.url).href,
   ])
+
 
   loader.onLoadFinish((assets) => {
     const [icon1, icon2, icon3, icon4, icon5] = assets.map(a => a.img)
@@ -48,6 +49,7 @@ onMounted(() => {
 <template>
   <div class="stage">
       <div class="bg">
+        <!-- <video autoplay loop muted playsinline src="../assets/images/bubble.mp4"></video> -->
          <div ref="container" class="w-[354px] h-[400px] mt-[90px]"></div>
       </div>
       <div class="absolute bottom-[110px] left-[40px]">

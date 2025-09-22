@@ -9,7 +9,6 @@ import {
 import GUI from 'lil-gui'
 import { Easing } from '@tweenjs/tween.js'
 
-//======================= 參數 =======================
 export interface SlotOptions {
   reels?: number
   rows?: number
@@ -27,8 +26,8 @@ export interface SlotOptions {
   }
   volume?: { win: number; spin: number }
   spin?: {
-    baseTime: number      // 整體轉動基礎時間
-    stepTime: number      // 每個 reel 多加的時間
+    baseTime: number
+    stepTime: number
     easing: 'linear' | 'backout' | 'easeOut'
   }
 }
@@ -43,6 +42,9 @@ export class PixiSlotCore {
   private overlay!: Container
   private viewportMask!: Graphics
   private paylineLayer!: Container
+
+  // ✅ 新增事件 callback
+  private onWinLine?: (lines: number[]) => void
 
   constructor(options: SlotOptions = {}) {
     this.opts = {
@@ -74,13 +76,11 @@ export class PixiSlotCore {
       antialias: true,
     })
     container.appendChild(this.app.canvas)
-
-    // 允許 zIndex 排序
     this.app.stage.sortableChildren = true
 
     this.setupReels()
     this.setupOverlay()
-    this.setupPaylineLayer()  // 連線圖層一定要在 overlay 後面
+    this.setupPaylineLayer()
     this.setupTicker()
     this.setupGUI()
   }
@@ -88,6 +88,14 @@ export class PixiSlotCore {
   destroy() {
     this.tweening.length = 0
     this.app?.destroy(true, { children: true })
+  }
+
+  // ================== 公開事件 API ==================
+  public on(event: 'winLine', cb: (lines: number[]) => void) {
+    if (event === 'winLine') this.onWinLine = cb
+  }
+  private triggerWin(lines: number[]) {
+    this.onWinLine?.(lines)
   }
 
   //================== Reel & Symbol ==================
@@ -183,7 +191,7 @@ export class PixiSlotCore {
 
   private setupPaylineLayer() {
     this.paylineLayer = new Container()
-    this.paylineLayer.zIndex = 3 // 保證在最上層
+    this.paylineLayer.zIndex = 3
     this.app.stage.addChild(this.paylineLayer)
   }
 
@@ -252,6 +260,12 @@ export class PixiSlotCore {
           ? () => {
               this.running = false
               this.playStopAnimation()
+              // ✅ 全部停輪後檢查中獎
+              const wins = this.checkWinningLines()
+              if (wins.length > 0) {
+                wins.forEach(line => this.showLineEffect(line))
+                this.triggerWin(wins)
+              }
             }
           : undefined,
         this.tweening
@@ -262,7 +276,6 @@ export class PixiSlotCore {
   private playStopAnimation() {
     const duration = 1000
     const scaleDown = 0.65
-
     for (const reel of this.reels) {
       reel.symbols.forEach((node, idx) => {
         setTimeout(() => {
@@ -283,6 +296,24 @@ export class PixiSlotCore {
     }
   }
 
+  //================ 中獎判斷範例 ==================
+  private checkWinningLines(): number[] {
+    // ⚠️ 示範：只檢查上中下三條，且同符號才算中獎
+    const results: number[] = []
+    const rows = this.opts.rows
+    const reelSymbols = this.reels.map(r =>
+      r.symbols.slice(0, rows).map(s => (s as Sprite).texture.uid)
+    )
+    const checkRow = (row: number) => {
+      const first = reelSymbols[0][row]
+      return reelSymbols.every(col => col[row] === first)
+    }
+    if (checkRow(0)) results.push(1)
+    if (checkRow(1)) results.push(2)
+    if (checkRow(2)) results.push(3)
+    return results
+  }
+
   //================ Payline ==================
   private getPaylinePoints(line: number): [number, number][] {
     const { reels, reelWidth, rows, symbolSize } = this.opts
@@ -290,20 +321,11 @@ export class PixiSlotCore {
     const midY = symbolSize
     const botY = symbolSize * 2
     const stepX = reelWidth
-
     switch (line) {
-      case 1: // 上橫線
-        return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, topY + symbolSize / 2])
-      case 2: // 中橫線
-        return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, midY + symbolSize / 2])
-      case 3: // 下橫線
-        return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, botY + symbolSize / 2])
-      case 4: // 左上到右下
-        return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, topY + i * symbolSize])
-      case 5: // 左下到右上
-        return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, botY - i * symbolSize])
-      default:
-        return []
+      case 1: return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, topY + symbolSize / 2])
+      case 2: return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, midY + symbolSize / 2])
+      case 3: return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, botY + symbolSize / 2])
+      default: return []
     }
   }
 
@@ -312,26 +334,21 @@ export class PixiSlotCore {
     this.paylineLayer.removeChildren()
 
     const g = new Graphics()
-    g.setStrokeStyle({ width: 6, color: 0xffd700, alpha: 1 }) // ✅ 取代 lineStyle
+    g.setStrokeStyle({ width: 6, color: 0xffd700, alpha: 1 })
     const points = this.getPaylinePoints(lineIndex)
 
     if (points.length > 0) {
       g.moveTo(points[0][0], points[0][1])
-      for (let i = 1; i < points.length; i++) {
-        g.lineTo(points[i][0], points[i][1])
-      }
+      for (let i = 1; i < points.length; i++) g.lineTo(points[i][0], points[i][1])
     }
-    g.stroke() // ✅ Pixi v8 必須呼叫
+    g.stroke()
 
-    // 置中對齊
     const offsetX = Math.round((this.app.screen.width - reels * reelWidth) / 2)
     const offsetY = Math.round((this.app.screen.height - this.opts.rows * this.opts.symbolSize) / 2)
     g.x = offsetX
     g.y = offsetY
-
     this.paylineLayer.addChild(g)
 
-    // 閃爍效果
     const alphaTween: Tween = {
       object: g,
       property: 'alpha',
@@ -340,13 +357,9 @@ export class PixiSlotCore {
       time: 400,
       easing: (t) => t,
       start: Date.now(),
-      change: undefined,
       complete: () => {
-        tweenTo(g, 'alpha', 1, 400, (t) => t, undefined, ()=>{
-          // 移除連線
-          g.destroy()
-        }, this.tweening)
-      },
+        tweenTo(g, 'alpha', 1, 400, (t) => t, undefined, () => g.destroy(), this.tweening)
+      }
     }
     this.tweening.push(alphaTween)
   }
@@ -389,8 +402,7 @@ export class PixiSlotCore {
     gui.add(actions, 'PlayStopAnim')
     gui.add(actions, 'Spin')
     gui.add(actions, 'Reset')
-
-    // Payline 測試
+      // ✅ Payline 測試 (保留)
     const lines = {
       Line1: () => this.showLineEffect(1),
       Line2: () => this.showLineEffect(2),
@@ -412,7 +424,7 @@ export class PixiSlotCore {
   }
 }
 
-//================ Helper Types / Functions ================
+//================ Helper ==================
 type Reel = {
   container: Container
   symbols: Graphics[]
