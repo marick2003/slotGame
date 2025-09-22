@@ -1,16 +1,14 @@
 import {
   Application,
   BlurFilter,
-  Color,
   Container,
-  FillGradient,
   Graphics,
   Sprite,
   Texture,
-  TextStyle,
 } from 'pixi.js'
 import GUI from 'lil-gui'
-import { Easing, Group } from '@tweenjs/tween.js'
+import { Easing } from '@tweenjs/tween.js'
+
 //======================= 參數 =======================
 export interface SlotOptions {
   reels?: number
@@ -41,8 +39,10 @@ export class PixiSlotCore {
   private running = false
   private tweening: Tween[] = []
   private reels: Reel[] = []
+
   private overlay!: Container
   private viewportMask!: Graphics
+  private paylineLayer!: Container
 
   constructor(options: SlotOptions = {}) {
     this.opts = {
@@ -75,8 +75,12 @@ export class PixiSlotCore {
     })
     container.appendChild(this.app.canvas)
 
+    // 允許 zIndex 排序
+    this.app.stage.sortableChildren = true
+
     this.setupReels()
     this.setupOverlay()
+    this.setupPaylineLayer()  // 連線圖層一定要在 overlay 後面
     this.setupTicker()
     this.setupGUI()
   }
@@ -94,6 +98,7 @@ export class PixiSlotCore {
     const STRIPS = this.buildStrips(reels)
 
     const reelContainer = new Container()
+    reelContainer.zIndex = 1
     this.app.stage.addChild(reelContainer)
 
     const marginY = Math.round((this.app.screen.height - rows * symbolSize) / 2)
@@ -108,7 +113,8 @@ export class PixiSlotCore {
       ;(blur as any).blurX = 0
       ;(blur as any).blurY = 0
 
-      const mask = new Graphics().rect(0, 0, reelWidth, rows * symbolSize).fill(0xffffff)
+      const mask = new Graphics()
+      mask.rect(0, 0, reelWidth, rows * symbolSize).fill(0xffffff)
       mask.x = rc.x
       rc.mask = mask
       reelContainer.addChild(mask)
@@ -156,7 +162,7 @@ export class PixiSlotCore {
     const sprite = new Sprite(texture)
     sprite.width = this.opts.symbolSize
     sprite.height = this.opts.symbolSize
-    sprite.anchor.set(0.5, 1)                   // 中下對齊
+    sprite.anchor.set(0.5, 1)
     sprite.x = this.opts.reelWidth / 2
     return sprite
   }
@@ -165,12 +171,20 @@ export class PixiSlotCore {
   private setupOverlay() {
     const { reels, reelWidth, rows, symbolSize } = this.opts
     this.overlay = new Container()
+    this.overlay.zIndex = 2
     const viewportWidth = reels * reelWidth
     const viewportHeight = rows * symbolSize
-    this.viewportMask = new Graphics().rect(0, 0, viewportWidth, viewportHeight).fill(0xffffff)
+    this.viewportMask = new Graphics()
+    this.viewportMask.rect(0, 0, viewportWidth, viewportHeight).fill(0xffffff)
     this.overlay.mask = this.viewportMask
     this.overlay.addChild(this.viewportMask)
     this.app.stage.addChild(this.overlay)
+  }
+
+  private setupPaylineLayer() {
+    this.paylineLayer = new Container()
+    this.paylineLayer.zIndex = 3 // 保證在最上層
+    this.app.stage.addChild(this.paylineLayer)
   }
 
   //================ Main loop ==================
@@ -245,34 +259,97 @@ export class PixiSlotCore {
     })
   }
 
-private playStopAnimation() {
-  const duration = 1000
-  const scaleDown = 0.65
+  private playStopAnimation() {
+    const duration = 1000
+    const scaleDown = 0.65
 
-  for (const reel of this.reels) {
-    reel.symbols.forEach((node, idx) => {
-      setTimeout(() => {
-        const sprite = node as Sprite
-
-        // 1️⃣ 直接把初始值設為 0.75
-        sprite.scale.y = scaleDown
-
-        // 2️⃣ 只做 0.75 → 1 的補間
-        tweenTo(
-          sprite.scale,
-          'y',
-          1,
-          duration,
-          Easing.Bounce.Out,
-          undefined,
-          undefined,
-          this.tweening
-        )
-      }, idx * 60)
-    })
+    for (const reel of this.reels) {
+      reel.symbols.forEach((node, idx) => {
+        setTimeout(() => {
+          const sprite = node as Sprite
+          sprite.scale.y = scaleDown
+          tweenTo(
+            sprite.scale,
+            'y',
+            1,
+            duration,
+            Easing.Bounce.Out,
+            undefined,
+            undefined,
+            this.tweening
+          )
+        }, idx * 60)
+      })
+    }
   }
-}
 
+  //================ Payline ==================
+  private getPaylinePoints(line: number): [number, number][] {
+    const { reels, reelWidth, rows, symbolSize } = this.opts
+    const topY = 0
+    const midY = symbolSize
+    const botY = symbolSize * 2
+    const stepX = reelWidth
+
+    switch (line) {
+      case 1: // 上橫線
+        return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, topY + symbolSize / 2])
+      case 2: // 中橫線
+        return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, midY + symbolSize / 2])
+      case 3: // 下橫線
+        return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, botY + symbolSize / 2])
+      case 4: // 左上到右下
+        return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, topY + i * symbolSize])
+      case 5: // 左下到右上
+        return Array.from({ length: reels }, (_, i) => [i * stepX + reelWidth / 2, botY - i * symbolSize])
+      default:
+        return []
+    }
+  }
+
+  public showLineEffect(lineIndex: number) {
+    const { reels, reelWidth } = this.opts
+    this.paylineLayer.removeChildren()
+
+    const g = new Graphics()
+    g.setStrokeStyle({ width: 6, color: 0xffd700, alpha: 1 }) // ✅ 取代 lineStyle
+    const points = this.getPaylinePoints(lineIndex)
+
+    if (points.length > 0) {
+      g.moveTo(points[0][0], points[0][1])
+      for (let i = 1; i < points.length; i++) {
+        g.lineTo(points[i][0], points[i][1])
+      }
+    }
+    g.stroke() // ✅ Pixi v8 必須呼叫
+
+    // 置中對齊
+    const offsetX = Math.round((this.app.screen.width - reels * reelWidth) / 2)
+    const offsetY = Math.round((this.app.screen.height - this.opts.rows * this.opts.symbolSize) / 2)
+    g.x = offsetX
+    g.y = offsetY
+
+    this.paylineLayer.addChild(g)
+
+    // 閃爍效果
+    const alphaTween: Tween = {
+      object: g,
+      property: 'alpha',
+      propertyBeginValue: 1,
+      target: 0,
+      time: 400,
+      easing: (t) => t,
+      start: Date.now(),
+      change: undefined,
+      complete: () => {
+        tweenTo(g, 'alpha', 1, 400, (t) => t, undefined, ()=>{
+          // 移除連線
+          g.destroy()
+        }, this.tweening)
+      },
+    }
+    this.tweening.push(alphaTween)
+  }
 
   //================ GUI ==================
   private setupGUI() {
@@ -280,19 +357,18 @@ private playStopAnimation() {
     gui.title('Pixi Slot')
 
     gui.addColor(this.opts.color, 'background')
-       .name('Canvas BG')
-       .onChange(() => {
-          const bg = this.opts.color.background
-          this.app.renderer.background.color = bg
-          this.app.renderer.background.alpha = bg === 'transparent' ? 0 : 1
-       })
+      .name('Canvas BG')
+      .onChange(() => {
+        const bg = this.opts.color.background
+        this.app.renderer.background.color = bg
+        this.app.renderer.background.alpha = bg === 'transparent' ? 0 : 1
+      })
 
     gui.add(this.opts, 'reels', 1, 6, 1).name('Reels').onChange(() => this.resetReels())
     gui.add(this.opts, 'rows', 1, 6, 1).name('Rows').onChange(() => this.resetReels())
     gui.add(this.opts, 'symbolSize', 40, 150, 1).name('Symbol Size').onChange(() => this.resetReels())
     gui.add(this.opts, 'reelWidth', 60, 200, 1).name('Reel Width').onChange(() => this.resetReels())
 
-    // 👉 Spin 設定
     const spin = gui.addFolder('Spin')
     spin.add(this.opts.spin, 'baseTime', 500, 5000, 100).name('Base Time (ms)')
     spin.add(this.opts.spin, 'stepTime', 0, 2000, 50).name('Step Delay (ms)')
@@ -313,6 +389,20 @@ private playStopAnimation() {
     gui.add(actions, 'PlayStopAnim')
     gui.add(actions, 'Spin')
     gui.add(actions, 'Reset')
+
+    // Payline 測試
+    const lines = {
+      Line1: () => this.showLineEffect(1),
+      Line2: () => this.showLineEffect(2),
+      Line3: () => this.showLineEffect(3),
+      Line4: () => this.showLineEffect(4),
+      Line5: () => this.showLineEffect(5),
+    }
+    gui.add(lines, 'Line1')
+    gui.add(lines, 'Line2')
+    gui.add(lines, 'Line3')
+    gui.add(lines, 'Line4')
+    gui.add(lines, 'Line5')
   }
 
   private resetReels() {
