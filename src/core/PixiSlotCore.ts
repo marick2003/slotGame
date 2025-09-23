@@ -233,45 +233,70 @@ export class PixiSlotCore {
   }
 
   //================ Spin ==================
-  startPlay() {
-    if (this.running) return
-    this.running = true
+startPlay() {
+  if (this.running) return
+  this.running = true
 
-    this.reels.forEach((r, i) => {
-      const base = Math.floor(r.position)
-      const target = base + 30 + i * 5
-      const time = this.opts.spin.baseTime + i * this.opts.spin.stepTime
+  const stripLen = this.reels[0].strip.length
+  const rows = this.opts.rows
 
-      const easingFn =
-        this.opts.spin.easing === 'linear'
-          ? (t: number) => t
-          : this.opts.spin.easing === 'easeOut'
-          ? (t: number) => 1 - Math.pow(1 - t, 3)
-          : backout(0.45)
+  this.reels.forEach((r, i) => {
+    const base = Math.floor(r.position)
+    let target = base + 30 + i * 5 // 原本的基礎轉動距離
 
-      tweenTo(
-        r,
-        'position',
-        target,
-        time,
-        easingFn,
-        undefined,
-        i === this.reels.length - 1
-          ? () => {
-              this.running = false
-              this.playStopAnimation()
-              // ✅ 全部停輪後檢查中獎
-              const wins = this.checkWinningLines()
-              if (wins.length > 0) {
-                wins.forEach(line => this.showLineEffect(line))
-                this.triggerWin(wins)
-              }
+    // ✅ 如果該 Reel 每列都有設定，計算對齊最上方符號
+    const reelTargets = this.targetSymbols[i]
+    if (reelTargets.some(x => x !== null)) {
+      // 這裡的策略：優先對齊中間列(row1)，讓其他列也對應
+      const middleIndex = 1 // 以中間那列為基準
+      const symId = reelTargets[middleIndex]
+      if (symId !== null) {
+        const strip = r.strip
+        // 找下一個符合 symId 的索引
+        let next = strip.findIndex((s, idx) =>
+          idx > base % stripLen && s === symId
+        )
+        if (next === -1) next = strip.findIndex(s => s === symId)
+        if (next !== -1) {
+          const currentBase = Math.floor(r.position)
+          const offset = (next + stripLen) - (currentBase % stripLen)
+          target = currentBase + offset
+        }
+      }
+    }
+
+    const time = this.opts.spin.baseTime + i * this.opts.spin.stepTime
+    const easingFn =
+      this.opts.spin.easing === 'linear'
+        ? (t: number) => t
+        : this.opts.spin.easing === 'easeOut'
+        ? (t: number) => 1 - Math.pow(1 - t, 3)
+        : backout(0.45)
+
+    tweenTo(
+      r,
+      'position',
+      target,
+      time,
+      easingFn,
+      undefined,
+      i === this.reels.length - 1
+        ? () => {
+            this.running = false
+            this.playStopAnimation()
+            const wins = this.checkWinningLines()
+            if (wins.length > 0) {
+              wins.forEach(line => this.showLineEffect(line))
+              this.triggerWin(wins)
             }
-          : undefined,
-        this.tweening
-      )
-    })
-  }
+          }
+        : undefined,
+      this.tweening
+    )
+  })
+}
+
+
 
   private playStopAnimation() {
     const duration = 1000
@@ -297,22 +322,35 @@ export class PixiSlotCore {
   }
 
   //================ 中獎判斷範例 ==================
-  private checkWinningLines(): number[] {
-    // ⚠️ 示範：只檢查上中下三條，且同符號才算中獎
-    const results: number[] = []
-    const rows = this.opts.rows
-    const reelSymbols = this.reels.map(r =>
-      r.symbols.slice(0, rows).map(s => (s as Sprite).texture.uid)
-    )
-    const checkRow = (row: number) => {
-      const first = reelSymbols[0][row]
-      return reelSymbols.every(col => col[row] === first)
+private checkWinningLines(): number[] {
+  const results: number[] = []
+  const rows = this.opts.rows
+  const reelSymbols = this.reels.map(r =>
+    r.symbols.slice(0, rows).map(s => (s as Sprite).texture.uid)
+  )
+
+  // ✅ 範例：檢查是否完全符合設定
+  for (let r = 0; r < this.opts.reels; r++) {
+    for (let row = 0; row < rows; row++) {
+      const target = this.targetSymbols[r][row]
+      if (target !== null) {
+        const actual = reelSymbols[r][row]
+        // 可在這裡紀錄比對結果
+      }
     }
-    if (checkRow(0)) results.push(1)
-    if (checkRow(1)) results.push(2)
-    if (checkRow(2)) results.push(3)
-    return results
   }
+
+  // 仍然回傳橫線中獎 (示範)
+  const checkRow = (row: number) => {
+    const first = reelSymbols[0][row]
+    return reelSymbols.every(col => col[row] === first)
+  }
+  if (checkRow(0)) results.push(1)
+  if (checkRow(1)) results.push(2)
+  if (checkRow(2)) results.push(3)
+  return results
+}
+
 
   //================ Payline ==================
   private getPaylinePoints(line: number): [number, number][] {
@@ -364,6 +402,12 @@ export class PixiSlotCore {
     this.tweening.push(alphaTween)
   }
 
+  // ================= 符號索引 ==================
+// targetSymbols[reelIndex][rowIndex] = number | null
+private targetSymbols: (number | null)[][] = []
+
+
+
   //================ GUI ==================
   private setupGUI() {
     const gui = new GUI()
@@ -402,6 +446,38 @@ export class PixiSlotCore {
     gui.add(actions, 'PlayStopAnim')
     gui.add(actions, 'Spin')
     gui.add(actions, 'Reset')
+
+const symbolKeys = Object.keys(this.opts.symbols)
+  const targetFolder = gui.addFolder('Target Grid')
+
+  const rows = this.opts.rows
+  const reels = this.opts.reels
+  const gridParams: Record<string, string> = {}
+
+  // 初始化
+  this.targetSymbols = Array.from({ length: reels }, () =>
+    Array(rows).fill(null)
+  )
+
+  symbolKeys.unshift('Random')
+
+  for (let r = 0; r < reels; r++) {
+    const reelFolder = targetFolder.addFolder(`Reel ${r + 1}`)
+    for (let row = 0; row < rows; row++) {
+      const key = `R${r + 1}-Row${row + 1}`
+      gridParams[key] = 'Random'
+      reelFolder
+        .add(gridParams, key, symbolKeys)
+        .name(`Row ${row + 1}`)
+        .onChange((val: string) => {
+          this.targetSymbols[r][row] =
+            val === 'Random'
+              ? null
+              : Object.keys(this.opts.symbols).indexOf(val)
+        })
+    }
+  }
+
       // ✅ Payline 測試 (保留)
     const lines = {
       Line1: () => this.showLineEffect(1),
